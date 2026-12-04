@@ -1,465 +1,227 @@
-from sqlalchemy.exc import IntegrityError
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
-from app.models import User, UserRole, AdminAccount, PasswordResetToken
+from app.dependencies import get_current_user, get_roles, inactive_message, is_admin
+from app.models import PasswordResetToken, User, UserRole
+from app.rate_limit import RateLimiter
 from app.schemas import (
-    LoginRequest,
-    SignupRequest,
+    ChangePasswordRequest,
     ForgotPasswordRequest,
-    ResetPasswordRequest
+    LoginRequest,
+    ResetPasswordRequest,
+    SignupRequest,
 )
 from app.security import (
-    verify_password,
-    hash_password,
     generate_reset_token,
-    hash_reset_token
+    hash_password,
+    hash_reset_token,
+    utcnow,
+    verify_dummy_password,
+    verify_password,
 )
-from collections import defaultdict, deque
-from threading import Lock
-import time
-router = APIRouter()
 
-def validate_password_strength(password: str):
-    if len(password) < 8 or not any(
-        "A" <= char <= "Z" or "a" <= char <= "z"
-        for char in password
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Password must be at least 8 characters and contain at least one English letter."
-        )
+router = APIRouter(tags=["Auth"])
 
-    if any(
-        "\u0600" <= char <= "\u06FF"
-        or "\u0750" <= char <= "\u077F"
-        or "\u08A0" <= char <= "\u08FF"
-        for char in password
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Persian and Arabic characters are not allowed in passwords."
-        )
+# Rate Limiting (سمت Backend)
+login_limiter = RateLimiter(*settings.LOGIN_RATE_LIMIT)
+forgot_password_limiter = RateLimiter(*settings.FORGOT_PASSWORD_RATE_LIMIT)
+change_password_limiter = RateLimiter(*settings.CHANGE_PASSWORD_RATE_LIMIT)
+
+# هر کاربر عادی هم کارفرماست و هم فریلنسر
+DEFAULT_ROLES = ("Client", "Freelancer")
 
 
-# Login rate limit settings
-MAX_LOGIN_ATTEMPTS = 5
-LOGIN_WINDOW_SECONDS = 300
-LOGIN_BLOCK_SECONDS = 300
-
-login_attempts = defaultdict(deque)
-login_blocked_until = {}
-login_rate_limit_lock = Lock()
-
-
-def get_client_ip(request: Request):
-    if request.client:
-        return request.client.host
-    return "unknown"
-
-
-def check_login_rate_limit(ip: str):
-    now = time.monotonic()
-
-    with login_rate_limit_lock:
-        blocked_until = login_blocked_until.get(ip, 0)
-
-        if now < blocked_until:
-            remaining = int(blocked_until - now) + 1
-            raise HTTPException(
-                status_code=429,
-                detail=f"Too Many Requests. Try again in {remaining} seconds."
-            )
-
-        attempts = login_attempts[ip]
-
-        while attempts and now - attempts[0] >= LOGIN_WINDOW_SECONDS:
-            attempts.popleft()
-
-
-def record_failed_login(ip: str):
-    now = time.monotonic()
-
-    with login_rate_limit_lock:
-        attempts = login_attempts[ip]
-
-        while attempts and now - attempts[0] >= LOGIN_WINDOW_SECONDS:
-            attempts.popleft()
-
-        attempts.append(now)
-
-        if len(attempts) >= MAX_LOGIN_ATTEMPTS:
-            login_blocked_until[ip] = now + LOGIN_BLOCK_SECONDS
-            attempts.clear()
-
-
-def clear_login_attempts(ip: str):
-    with login_rate_limit_lock:
-        login_attempts.pop(ip, None)
-        login_blocked_until.pop(ip, None)
-
-@router.post("/login")
-def login(
-    data: LoginRequest,
-    request: Request,
-    db: Session = Depends(get_db)
-):
-    ip = get_client_ip(request)
-
-    # Check rate limit before processing login
-    check_login_rate_limit(ip)
-
-    user = db.query(User).filter(User.email == data.email).first()
-
-    # Record failed login attempt
-    if not user or not verify_password(data.password, user.password_hash):
-        record_failed_login(ip)
-
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password"
-        )
-
-    # Clear failed attempts after correct credentials
-    clear_login_attempts(ip)
-
-    if user.account_status.lower() != "active":
-        raise HTTPException(
-            status_code=403,
-            detail="Your account is not active"
-        )
-
-    roles = [
-        role.role
-        for role in db.query(UserRole).filter(
-            UserRole.user_id == user.id
-        ).all()
-    ]
-
-    is_admin = db.query(AdminAccount).filter(
-        AdminAccount.user_id == user.id
-    ).first()
-
-    if is_admin:
-        roles.append("Admin")
-
-    request.session.clear()
-    request.session["user_id"] = user.id
-
-    return {
-        "message": "Login successful",
-        "user": {
-            "id": user.id,
-            "name": user.name,
-            "email": user.email
-        },
-        "roles": roles
-    }
-    user = db.query(User).filter(User.email == data.email).first()
-
-    if not user or not verify_password(data.password, user.password_hash):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password"
-        )
-
-    if user.account_status.lower() != "active":
-        raise HTTPException(
-            status_code=403,
-            detail="Your account is not active"
-        )
-
-    roles = [
-        role.role
-        for role in db.query(UserRole).filter(
-            UserRole.user_id == user.id
-        ).all()
-    ]
-
-    is_admin = db.query(AdminAccount).filter(
-        AdminAccount.user_id == user.id
-    ).first()
-
-    if is_admin:
-        roles.append("Admin")
-
-    request.session.clear()
-    request.session["user_id"] = user.id
-
-    return {
-        "message": "Login successful",
-        "user": {
-            "id": user.id,
-            "name": user.name,
-            "email": user.email
-        },
-        "roles": roles
-    }
-
-
-# بررسی احراز هویت کاربر
-def get_current_user(
-    request: Request,
-    db: Session = Depends(get_db)
-):
-    user_id = request.session.get("user_id")
-
-    if not user_id:
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated"
-        )
-
-    user = db.query(User).filter(User.id == user_id).first()
-
-    if not user:
-        request.session.clear()
-        raise HTTPException(
-            status_code=401,
-            detail="User not found"
-        )
-
-    if user.account_status.lower() != "active":
-        request.session.clear()
-        raise HTTPException(
-            status_code=403,
-            detail="Your account is not active"
-        )
-
-    return user
-
-
-# بررسی دسترسی کاربر بر اساس نقش
-def require_role(required_role: str):
-    def role_checker(
-        user: User = Depends(get_current_user),
-        db: Session = Depends(get_db)
-    ):
-        if required_role == "Admin":
-            has_role = db.query(AdminAccount).filter(
-                AdminAccount.user_id == user.id
-            ).first()
-        else:
-            has_role = db.query(UserRole).filter(
-                UserRole.user_id == user.id,
-                UserRole.role == required_role
-            ).first()
-
-        if not has_role:
-            raise HTTPException(
-                status_code=403,
-                detail="You don't have permission to access this resource"
-            )
-
-        return user
-
-    return role_checker
-
-
-# دریافت اطلاعات کاربر فعلی
-@router.get("/me")
-def me(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    roles = [
-        role.role
-        for role in db.query(UserRole).filter(
-            UserRole.user_id == user.id
-        ).all()
-    ]
-
-    is_admin = db.query(AdminAccount).filter(
-        AdminAccount.user_id == user.id
-    ).first()
-
-    if is_admin:
-        roles.append("Admin")
-
+def _user_payload(db: Session, user: User) -> dict:
     return {
         "id": user.id,
         "name": user.name,
         "email": user.email,
-        "roles": roles
+        "roles": get_roles(db, user.id),
+        "is_admin": is_admin(db, user.id),
     }
+
+
+@router.post("/login")
+def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    # اگر IP بیش از حد تلاش ناموفق داشته باشد، همین‌جا 429 برمی‌گردد
+    login_limiter.check(request)
+
+    email = data.email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    # پیام یکسان: مشخص نمی‌کنیم ایمیل اشتباه بوده یا رمز عبور
+    if user is None:
+        verify_dummy_password(data.password)
+    if user is None or not verify_password(data.password, user.password_hash):
+        login_limiter.hit(request)
+        raise HTTPException(status_code=401, detail="ایمیل یا رمز عبور نادرست است.")
+
+    if user.account_status.lower() != "active":
+        raise HTTPException(status_code=403, detail=inactive_message(user))
+
+    request.session.clear()
+    request.session["user_id"] = user.id
+
+    return {"message": "ورود با موفقیت انجام شد.", "user": _user_payload(db, user)}
 
 
 @router.post("/logout")
 def logout(request: Request):
     request.session.clear()
+    return {"message": "از حساب کاربری خارج شدی."}
 
-    return {
-        "message": "Logout successful"
-    }
-@router.get("/admin-test")
-def admin_test(
-    user: User = Depends(require_role("Admin"))
-):
-    return {
-        "message": "Welcome Admin",
-        "user": user.name
-    }
-@router.post("/signup")
-def signup(
-    data: SignupRequest,
-    db: Session = Depends(get_db)
-):
-    validate_password_strength(data.password)
 
-    # بررسی تطابق رمز عبور
-    if data.password != data.confirm_password:
+@router.get("/me")
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _user_payload(db, user)
+
+
+@router.post("/signup", status_code=201)
+def signup(data: SignupRequest, db: Session = Depends(get_db)):
+    duplicate = (func.lower(User.email) == data.email) | (User.codemeli == data.codemeli)
+    if data.phone:
+        duplicate = duplicate | (User.phone == data.phone)
+
+    if db.query(User.id).filter(duplicate).first():
         raise HTTPException(
-            status_code=400,
-            detail="رمزهای عبور مطابقت ندارند."
+            status_code=409, detail="حسابی با این مشخصات از قبل وجود دارد."
         )
 
-    # بررسی نقش‌های انتخاب‌شده
-    allowed_roles = {"Client", "Freelancer"}
-
-    if not data.roles or not set(data.roles).issubset(allowed_roles):
-        raise HTTPException(
-            status_code=400,
-            detail="نقش انتخاب‌شده معتبر نیست."
-        )
-
-    # بررسی تکراری بودن حساب
-    existing_user = db.query(User).filter(
-        (User.email == data.email) |
-        (User.codemeli == data.codemeli)
-    ).first()
-
-    if existing_user:
-        raise HTTPException(
-            status_code=409,
-            detail="این حساب از قبل وجود دارد."
-        )
-
-    # ساخت کاربر جدید
     new_user = User(
         name=data.name,
         phone=data.phone,
         address=data.address,
         email=data.email,
         codemeli=data.codemeli,
-        password_hash=hash_password(data.password)
+        password_hash=hash_password(data.password),
     )
 
     try:
         db.add(new_user)
         db.flush()
 
-        # ذخیره نقش‌های کاربر
-        for role in set(data.roles):
-            db.add(UserRole(
-                user_id=new_user.id,
-                role=role
-            ))
+        for role in DEFAULT_ROLES:
+            db.add(UserRole(user_id=new_user.id, role=role))
 
         db.commit()
-        db.refresh(new_user)
-
     except IntegrityError:
         db.rollback()
         raise HTTPException(
-            status_code=409,
-            detail="این حساب از قبل وجود دارد."
+            status_code=409, detail="حسابی با این مشخصات از قبل وجود دارد."
         )
 
-    return {
-        "message": "Registration successful",
-        "user": {
-            "id": new_user.id,
-            "name": new_user.name,
-            "email": new_user.email
-        },
-        "roles": list(set(data.roles))
-    }
+    return {"message": "ثبت‌نام با موفقیت انجام شد."}
+
 
 @router.post("/forgot-password")
 def forgot_password(
-    data: ForgotPasswordRequest,
-    db: Session = Depends(get_db)
+    data: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)
 ):
-    user = db.query(User).filter(
-        User.email == data.email
-    ).first()
+    forgot_password_limiter.check(request)
+    forgot_password_limiter.hit(request)
 
-    # پیام یکسان برای جلوگیری از افشای وجود ایمیل
+    # پیام یکسان برای جلوگیری از افشای وجود یا عدم وجود ایمیل
     response = {
-        "message": "If the email exists, a reset link has been generated."
+        "message": "اگر این ایمیل در سایت ثبت شده باشد، لینک بازیابی رمز عبور ساخته می‌شود."
     }
 
-    if not user:
+    email = data.email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    if user is None:
         return response
 
-    # ساخت توکن تصادفی
+    now = utcnow()
+
+    # لینک‌های قبلیِ استفاده‌نشده باطل می‌شوند
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({PasswordResetToken.used_at: now}, synchronize_session=False)
+
     token = generate_reset_token()
 
-    # ذخیره هش توکن در دیتابیس
-    reset_record = PasswordResetToken(
-        user_id=user.id,
-        token_hash=hash_reset_token(token),
-        expires_at=datetime.utcnow() + timedelta(minutes=15)
+    # فقط هش توکن ذخیره می‌شود؛ لینک زمان‌دار و یک‌بارمصرف است
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=hash_reset_token(token),
+            expires_at=now + timedelta(minutes=settings.PASSWORD_RESET_MINUTES),
+        )
     )
-
-    db.add(reset_record)
     db.commit()
 
-    # نمایش لینک در ترمینال برای محیط توسعه
-    reset_link = f"http://127.0.0.1:5500/frontend/reset-password.html?token={token}"
-    print(f"Password reset link: {reset_link}")
+    # در محیط توسعه ایمیل ارسال نمی‌شود؛ لینک در ترمینال چاپ می‌شود
+    print(f"Password reset link: {settings.FRONTEND_URL}/reset-password.html?token={token}")
 
     return response
 
+
 @router.post("/reset-password")
-def reset_password(
-    data: ResetPasswordRequest,
-    db: Session = Depends(get_db)
-):
-    validate_password_strength(data.new_password)
+def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
+    now = utcnow()
 
-    # بررسی تطابق رمزهای عبور
-    if data.new_password != data.confirm_password:
+    reset_record = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.token_hash == hash_reset_token(data.token),
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > now,
+        )
+        .first()
+    )
+
+    user = (
+        db.query(User).filter(User.id == reset_record.user_id).first()
+        if reset_record
+        else None
+    )
+
+    if user is None:
         raise HTTPException(
-            status_code=400,
-            detail="Passwords do not match"
+            status_code=400, detail="لینک بازیابی نامعتبر است یا منقضی شده است."
         )
 
-    # پیدا کردن توکن معتبر
-    reset_record = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token_hash == hash_reset_token(data.token),
-        PasswordResetToken.used_at.is_(None),
-        PasswordResetToken.expires_at > datetime.utcnow()
-    ).first()
-
-    if not reset_record:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid or expired reset token"
-        )
-
-    # پیدا کردن کاربر
-    user = db.query(User).filter(
-        User.id == reset_record.user_id
-    ).first()
-
-    if not user:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid reset token"
-        )
-
-    # تغییر رمز عبور
     user.password_hash = hash_password(data.new_password)
 
-    # یک‌بارمصرف کردن توکن
-    reset_record.used_at = datetime.utcnow()
+    # لینک یک‌بارمصرف است
+    reset_record.used_at = now
 
     db.commit()
 
-    return {
-        "message": "Password reset successful"
-    }
+    return {"message": "رمز عبور با موفقیت تغییر کرد."}
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """تغییر رمز عبور حساب کاربرِ واردشده (فقط حساب خودش، با تأیید رمز فعلی)."""
+    limiter_key = f"change-password:{user.id}"
+    change_password_limiter.check(request, key=limiter_key)
+
+    # کد 400 (نه 401) تا فرانت‌اند کاربر را به صفحهٔ ورود نفرستد
+    if not verify_password(data.current_password, user.password_hash):
+        change_password_limiter.hit(request, key=limiter_key)
+        raise HTTPException(status_code=400, detail="رمز عبور فعلی نادرست است.")
+
+    user.password_hash = hash_password(data.new_password)
+
+    # لینک‌های بازیابیِ استفاده‌نشده بعد از تغییر رمز باطل می‌شوند
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({PasswordResetToken.used_at: utcnow()}, synchronize_session=False)
+
+    db.commit()
+
+    return {"message": "رمز عبور با موفقیت تغییر کرد."}

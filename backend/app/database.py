@@ -1,32 +1,40 @@
 import os
+
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 load_dotenv()
 
-DB_SERVER = os.getenv("DB_SERVER")
-DB_NAME = os.getenv("DB_NAME")
-DB_DRIVER = os.getenv("DB_DRIVER")
 
-connection_string = (
-    f"mssql+pyodbc://@{DB_SERVER}/{DB_NAME}"
-    f"?driver={DB_DRIVER.replace(' ', '+')}"
-    "&trusted_connection=yes"
-)
+def _build_connection_string() -> str:
+    # برای تست یا محیط‌های دیگر می‌شود مستقیم DATABASE_URL داد
+    url = os.getenv("DATABASE_URL")
+    if url:
+        return url
 
-engine = create_engine(
-    connection_string,
-    pool_pre_ping=True
-)
+    server = os.getenv("DB_SERVER")
+    name = os.getenv("DB_NAME")
+    driver = os.getenv("DB_DRIVER")
 
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine
-)
+    if not (server and name and driver):
+        raise RuntimeError(
+            "تنظیمات دیتابیس ناقص است. DB_SERVER و DB_NAME و DB_DRIVER را در فایل backend/.env وارد کن."
+        )
+
+    return (
+        f"mssql+pyodbc://@{server}/{name}"
+        f"?driver={driver.replace(' ', '+')}"
+        "&trusted_connection=yes"
+    )
+
+
+engine = create_engine(_build_connection_string(), pool_pre_ping=True)
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
+
 
 def get_db():
     db = SessionLocal()

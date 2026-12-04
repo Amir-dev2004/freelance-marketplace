@@ -13,3 +13,5 @@ venv/
 .venv/
 __pycache__/
 *.py[cod]
+# User uploaded files
+backend/uploads/
