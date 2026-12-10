@@ -29,7 +29,15 @@ def _build_connection_string() -> str:
     )
 
 
-engine = create_engine(_build_connection_string(), pool_pre_ping=True)
+_url = _build_connection_string()
+
+if _url.startswith("sqlite"):
+    # فقط برای تست‌های خودکار (دیتابیس درون‌حافظه)
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(_url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+else:
+    engine = create_engine(_url, pool_pre_ping=True)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

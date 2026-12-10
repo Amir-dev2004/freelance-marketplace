@@ -5,6 +5,7 @@ from sqlalchemy import desc, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.avatars import avatar_url
 from app.database import get_db
 from app.dependencies import require_regular_user
 from app.lifecycle import WORKSPACE_STATUSES
@@ -262,6 +263,7 @@ def list_project_proposals(
                 "location": profile.location if profile else None,
                 "skills": skills_by_user[freelancer.id],
                 "rating": ratings[freelancer.id],
+                "avatar_url": avatar_url(freelancer.id, profile),
             },
         }
         for proposal, freelancer, profile in rows

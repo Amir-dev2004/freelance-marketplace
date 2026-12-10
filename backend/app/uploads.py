@@ -17,17 +17,20 @@ def max_archive_bytes() -> int:
     return int(settings.MAX_ARCHIVE_MB * 1024 * 1024)
 
 
-async def read_upload_body(request: Request, allow_archive: bool = False) -> bytes:
+async def read_upload_body(
+    request: Request, allow_archive: bool = False, limit_bytes: int | None = None
+) -> bytes:
     """بدنهٔ درخواست (خود فایل) را با رعایت سقف حجم می‌خواند.
 
     سقف دقیق هر نوع فایل بعد از تشخیص نوع در validate_upload اعمال می‌شود؛ اینجا فقط
     بزرگ‌ترین سقف ممکن برای جلوگیری از پر شدن حافظه اعمال می‌شود.
     """
     limit = max(max_upload_bytes(), max_archive_bytes()) if allow_archive else max_upload_bytes()
-    too_large = HTTPException(
-        status_code=413,
-        detail=f"حجم فایل بیش از حد مجاز است (عکس و PDF حداکثر {settings.MAX_UPLOAD_MB:g} و ZIP حداکثر {settings.MAX_ARCHIVE_MB:g} مگابایت).",
-    )
+    detail = f"حجم فایل بیش از حد مجاز است (عکس و PDF حداکثر {settings.MAX_UPLOAD_MB:g} و ZIP حداکثر {settings.MAX_ARCHIVE_MB:g} مگابایت)."
+    if limit_bytes is not None:  # سقف اختصاصی (مثلاً عکس پروفایل)
+        limit = limit_bytes
+        detail = f"حجم فایل نباید بیشتر از {limit_bytes / (1024 * 1024):g} مگابایت باشد."
+    too_large = HTTPException(status_code=413, detail=detail)
 
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:

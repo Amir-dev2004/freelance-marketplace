@@ -14,9 +14,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings:
-    SECRET_KEY = os.getenv("SECRET_KEY", "change-this-secret-key")
+    # نشست‌ها سمت سرور (جدول UserSessions) نگهداری می‌شوند؛ کوکی فقط یک توکن تصادفی و مبهم دارد
     SESSION_COOKIE = "freelancer_session"
     SESSION_EXPIRE_HOURS = 12
+
+    # امنیت کوکی: در محیط HTTPS حتماً COOKIE_SECURE=true بگذار.
+    # اگر فرانت‌اند و API روی دو «سایت» متفاوت هستند: COOKIE_SAMESITE=none (همراه با COOKIE_SECURE=true)
+    COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes")
+    COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
 
     # آدرس‌هایی که اجازه دارند از مرورگر به API درخواست بدهند (Live Server)
     FRONTEND_ORIGINS = _csv(
@@ -37,6 +42,7 @@ class Settings:
     UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", BASE_DIR / "uploads")).resolve()
     MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB", "5"))          # عکس و PDF
     MAX_ARCHIVE_MB = float(os.getenv("MAX_ARCHIVE_MB", "20"))       # فایل ZIP
+    MAX_AVATAR_MB = float(os.getenv("MAX_AVATAR_MB", "2"))          # عکس پروفایل
     MAX_PORTFOLIO_ITEMS = 30
     MAX_IMAGES_PER_PORTFOLIO_ITEM = 6
     MAX_CERTIFICATES = 20
@@ -45,3 +51,8 @@ class Settings:
 
 
 settings = Settings()
+
+if settings.COOKIE_SAMESITE not in ("lax", "strict", "none"):
+    raise RuntimeError("COOKIE_SAMESITE باید یکی از lax، strict یا none باشد.")
+if settings.COOKIE_SAMESITE == "none" and not settings.COOKIE_SECURE:
+    raise RuntimeError("COOKIE_SAMESITE=none فقط همراه با COOKIE_SECURE=true کار می‌کند.")

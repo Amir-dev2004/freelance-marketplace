@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import AdminAccount, User, UserRole
+from app.sessions import current_session, revoke_session
 
 
 def is_admin(db: Session, user_id: int) -> bool:
@@ -29,22 +30,23 @@ def inactive_message(user: User) -> str:
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    """کاربر واردشده را از نشست (Session) می‌خواند؛ در غیر این صورت 401."""
-    user_id = request.session.get("user_id")
+    """کاربر واردشده را فقط از نشست معتبرِ همین درخواست (کوکی همین تب) تشخیص می‌دهد؛ در غیر این صورت 401."""
+    session = current_session(db, request)
 
-    if not user_id:
+    if session is None:
         raise HTTPException(status_code=401, detail="ابتدا وارد حساب کاربری خود شو.")
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == session.user_id).first()
 
     if not user:
-        request.session.clear()
+        revoke_session(db, session)
         raise HTTPException(status_code=401, detail="حساب کاربری پیدا نشد.")
 
     if user.account_status.lower() != "active":
-        request.session.clear()
+        revoke_session(db, session)
         raise HTTPException(status_code=403, detail=inactive_message(user))
 
+    request.state.session_id = session.id  # برای عملیاتی مثل «خروج بقیهٔ نشست‌ها»
     return user
 
 
@@ -58,6 +60,27 @@ def require_regular_user(
             detail="حساب مدیر مجاز به ثبت پروژه یا ارسال پیشنهاد نیست.",
         )
     return user
+
+
+def require_role(role: str):
+    """وابستگی کنترل نقش («Client» یا «Freelancer»)؛ حساب Admin هیچ‌وقت عبور نمی‌کند.
+
+    مسیرهای برنامه از require_regular_user استفاده می‌کنند (هر کاربر عادی هم کارفرماست و هم فریلنسر)؛
+    این تابع برای کنترل نقش مشخص و تست‌های واحد نگه داشته شده است.
+    """
+
+    def checker(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+        roles = get_roles(db, user.id)
+        if "Admin" in roles:
+            raise HTTPException(
+                status_code=403,
+                detail="حساب مدیر مجاز به ثبت پروژه یا ارسال پیشنهاد نیست.",
+            )
+        if role not in roles:
+            raise HTTPException(status_code=403, detail="برای این عملیات نقش لازم را نداری.")
+        return user
+
+    return checker
 
 
 def require_admin(

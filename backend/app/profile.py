@@ -1,56 +1,61 @@
-
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import desc, func, true
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.auth import get_current_user
-from app.models import User, UserProfile, Skill, UserSkill, PortfolioItem, Certificate
-from app.schemas import (
-    ProfileUpdateRequest,
-    PortfolioCreateRequest,
-    CertificateCreateRequest,
-    PortfolioUpdateRequest,
-    CertificateUpdateRequest
-)
-from datetime import datetime
+from app.dependencies import get_current_user, is_admin
+from app.avatars import avatar_url
+from app.certificates import certificates_payload
+from app.models import Certificate, PortfolioItem, Project, Proposal, Resume, Skill, User, UserProfile, UserSkill
+from app.ratings import rating_map, reviews_for_user
+from app.resumes import resumes_payload
+from app.portfolio import images_by_item, portfolio_payload
+from app.schemas import ProfileUpdateRequest
 
 router = APIRouter(tags=["Profile"])
 
 
-# دریافت اطلاعات پروفایل کاربر
-@router.get("/profile")
-def get_profile(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    profile = db.query(UserProfile).filter(
-        UserProfile.user_id == user.id
-    ).first()
+def _profile_payload(db: Session, user: User) -> dict:
+    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
+    skills = (
+        db.query(Skill)
+        .join(UserSkill, UserSkill.skill_id == Skill.id)
+        .filter(UserSkill.user_id == user.id)
+        .order_by(Skill.name)
+        .all()
+    )
 
     return {
-        "id": user.id,
         "name": user.name,
         "email": user.email,
-        "phone": user.phone,
-        "address": user.address,
         "professional_title": profile.professional_title if profile else None,
         "bio": profile.bio if profile else None,
-        "location": profile.location if profile else None
+        "location": profile.location if profile else None,
+        "avatar_url": avatar_url(user.id, profile),
+        "skills": [{"id": skill.id, "name": skill.name} for skill in skills],
     }
 
 
-# ویرایش اطلاعات حرفه‌ای پروفایل
+@router.get("/profile")
+def get_profile(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _profile_payload(db, user)
+
+
 @router.put("/profile")
 def update_profile(
     data: ProfileUpdateRequest,
     user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
-    profile = db.query(UserProfile).filter(
-        UserProfile.user_id == user.id
-    ).first()
+    if data.skill_ids and (
+        db.query(Skill).filter(Skill.id.in_(data.skill_ids)).count() != len(data.skill_ids)
+    ):
+        raise HTTPException(status_code=400, detail="مهارت انتخاب‌شده معتبر نیست.")
 
-    if not profile:
+    user.name = data.name
+
+    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
+    if profile is None:
         profile = UserProfile(user_id=user.id)
         db.add(profile)
 
@@ -58,346 +63,71 @@ def update_profile(
     profile.bio = data.bio
     profile.location = data.location
 
+    # جایگزینی مهارت‌های قبلی با مهارت‌های انتخاب‌شده
+    db.query(UserSkill).filter(UserSkill.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    for skill_id in data.skill_ids:
+        db.add(UserSkill(user_id=user.id, skill_id=skill_id))
+
     db.commit()
-    db.refresh(profile)
 
-    return {
-        "message": "Profile updated successfully",
-        "professional_title": profile.professional_title,
-        "bio": profile.bio,
-        "location": profile.location
-    }
-# دریافت فهرست تمام مهارت‌های موجود
-@router.get("/skills")
-def get_all_skills(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    return {"message": "پروفایل ذخیره شد.", "profile": _profile_payload(db, user)}
+
+
+@router.get("/users/{user_id}/profile")
+def get_public_profile(
+    user_id: int, viewer: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    skills = db.query(Skill).order_by(Skill.name).all()
+    """پروفایل عمومی یک کاربر: فقط نمونه‌کارها و مدارک عمومی (مالک همهٔ موارد خودش را می‌بیند)."""
+    target = db.query(User).filter(User.id == user_id).first()
 
-    return [
-        {
-            "id": skill.id,
-            "name": skill.name
-        }
-        for skill in skills
-    ]
+    # حساب مدیر پروفایل عمومی ندارد
+    if target is None or is_admin(db, target.id):
+        raise HTTPException(status_code=404, detail="کاربر پیدا نشد.")
 
+    is_self = target.id == viewer.id
 
-# دریافت مهارت‌های پروفایل کاربر
-@router.get("/profile/skills")
-def get_profile_skills(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    skills = db.query(Skill).join(
-        UserSkill,
-        UserSkill.skill_id == Skill.id
-    ).filter(
-        UserSkill.user_id == user.id
-    ).order_by(Skill.name).all()
+    items_query = db.query(PortfolioItem).filter(PortfolioItem.user_id == target.id)
+    certificates_query = db.query(Certificate).filter(Certificate.user_id == target.id)
+    resumes_query = db.query(Resume).filter(Resume.user_id == target.id)
+    if not is_self:
+        items_query = items_query.filter(PortfolioItem.is_public == true())
+        certificates_query = certificates_query.filter(Certificate.is_public == true())
+        resumes_query = resumes_query.filter(Resume.is_public == true())
 
-    return [
-        {
-            "id": skill.id,
-            "name": skill.name
-        }
-        for skill in skills
-    ]
+    items = items_query.order_by(desc(PortfolioItem.created_at), desc(PortfolioItem.id)).all()
+    certificates = certificates_query.order_by(desc(Certificate.uploaded_at)).all()
+    resumes = resumes_query.order_by(desc(Resume.created_at)).all()
 
+    profile = _profile_payload(db, target)
+    profile.pop("email")  # ایمیل عمومی نمایش داده نمی‌شود
 
-# افزودن مهارت به پروفایل کاربر
-@router.post("/profile/skills/{skill_id}")
-def add_profile_skill(
-    skill_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    skill = db.query(Skill).filter(
-        Skill.id == skill_id
-    ).first()
-
-    if not skill:
-        raise HTTPException(
-            status_code=404,
-            detail="Skill not found"
+    completed_as_freelancer = (
+        db.query(func.count(Proposal.id))
+        .join(Project, Project.id == Proposal.project_id)
+        .filter(
+            Proposal.freelancer_id == target.id,
+            Proposal.status == "Accepted",
+            Project.project_status == "Completed",
         )
-
-    existing = db.query(UserSkill).filter(
-        UserSkill.user_id == user.id,
-        UserSkill.skill_id == skill_id
-    ).first()
-
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Skill already added"
-        )
-
-    user_skill = UserSkill(
-        user_id=user.id,
-        skill_id=skill_id
+        .scalar()
+    )
+    completed_as_client = (
+        db.query(func.count(Project.id))
+        .filter(Project.client_id == target.id, Project.project_status == "Completed")
+        .scalar()
     )
 
-    db.add(user_skill)
-    db.commit()
-
     return {
-        "message": "Skill added successfully",
-        "skill": {
-            "id": skill.id,
-            "name": skill.name
-        }
-    }
-
-
-# حذف مهارت از پروفایل کاربر
-@router.delete("/profile/skills/{skill_id}")
-def remove_profile_skill(
-    skill_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    user_skill = db.query(UserSkill).filter(
-        UserSkill.user_id == user.id,
-        UserSkill.skill_id == skill_id
-    ).first()
-
-    if not user_skill:
-        raise HTTPException(
-            status_code=404,
-            detail="Skill not found in profile"
-        )
-
-    db.delete(user_skill)
-    db.commit()
-
-    return {
-        "message": "Skill removed successfully"
-    }
-# دریافت نمونه‌کارهای کاربر
-@router.get("/profile/portfolio")
-def get_profile_portfolio(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    items = db.query(PortfolioItem).filter(
-        PortfolioItem.user_id == user.id
-    ).order_by(PortfolioItem.created_at.desc()).all()
-
-    return [
-        {
-            "id": item.id,
-            "title": item.title,
-            "description": item.description,
-            "url": item.url,
-            "created_at": item.created_at
-        }
-        for item in items
-    ]
-
-
-# افزودن نمونه‌کار به پروفایل کاربر
-@router.post("/profile/portfolio")
-def add_profile_portfolio(
-    data: PortfolioCreateRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    item = PortfolioItem(
-        user_id=user.id,
-        title=data.title,
-        description=data.description,
-        url=data.url,
-        created_at=datetime.utcnow()
-    )
-
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-
-    return {
-        "message": "Portfolio item added successfully",
-        "item": {
-            "id": item.id,
-            "title": item.title,
-            "description": item.description,
-            "url": item.url,
-            "created_at": item.created_at
-        }
-    }
-# ویرایش نمونه‌کار کاربر
-@router.put("/profile/portfolio/{item_id}")
-def update_profile_portfolio(
-    item_id: int,
-    data: PortfolioUpdateRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    item = db.query(PortfolioItem).filter(
-        PortfolioItem.id == item_id,
-        PortfolioItem.user_id == user.id
-    ).first()
-
-    if not item:
-        raise HTTPException(
-            status_code=404,
-            detail="Portfolio item not found"
-        )
-
-    item.title = data.title
-    item.description = data.description
-    item.url = data.url
-
-    db.commit()
-    db.refresh(item)
-
-    return {
-        "message": "Portfolio item updated successfully",
-        "item": {
-            "id": item.id,
-            "title": item.title,
-            "description": item.description,
-            "url": item.url,
-            "created_at": item.created_at
-        }
-    }
-
-# حذف نمونه‌کار از پروفایل کاربر
-@router.delete("/profile/portfolio/{item_id}")
-def remove_profile_portfolio(
-    item_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    item = db.query(PortfolioItem).filter(
-        PortfolioItem.id == item_id,
-        PortfolioItem.user_id == user.id
-    ).first()
-
-    if not item:
-        raise HTTPException(
-            status_code=404,
-            detail="Portfolio item not found"
-        )
-
-    db.delete(item)
-    db.commit()
-
-    return {
-        "message": "Portfolio item removed successfully"
-    }
-
-# دریافت گواهینامه‌های کاربر
-@router.get("/profile/certificates")
-def get_profile_certificates(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    certificates = db.query(Certificate).filter(
-        Certificate.user_id == user.id
-    ).order_by(Certificate.issue_date.desc()).all()
-
-    return [
-        {
-            "id": certificate.id,
-            "title": certificate.title,
-            "issuer": certificate.issuer,
-            "issue_date": certificate.issue_date,
-            "certificate_url": certificate.certificate_url
-        }
-        for certificate in certificates
-    ]
-
-
-# افزودن گواهینامه به پروفایل کاربر
-@router.post("/profile/certificates")
-def add_profile_certificate(
-    data: CertificateCreateRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    certificate = Certificate(
-        user_id=user.id,
-        title=data.title,
-        issuer=data.issuer,
-        issue_date=data.issue_date,
-        certificate_url=data.certificate_url
-    )
-
-    db.add(certificate)
-    db.commit()
-    db.refresh(certificate)
-
-    return {
-        "message": "Certificate added successfully",
-        "certificate": {
-            "id": certificate.id,
-            "title": certificate.title,
-            "issuer": certificate.issuer,
-            "issue_date": certificate.issue_date,
-            "certificate_url": certificate.certificate_url
-        }
-    }
-# ویرایش گواهینامه کاربر
-@router.put("/profile/certificates/{certificate_id}")
-def update_profile_certificate(
-    certificate_id: int,
-    data: CertificateUpdateRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    certificate = db.query(Certificate).filter(
-        Certificate.id == certificate_id,
-        Certificate.user_id == user.id
-    ).first()
-
-    if not certificate:
-        raise HTTPException(
-            status_code=404,
-            detail="Certificate not found"
-        )
-
-    certificate.title = data.title
-    certificate.issuer = data.issuer
-    certificate.issue_date = data.issue_date
-    certificate.certificate_url = data.certificate_url
-
-    db.commit()
-    db.refresh(certificate)
-
-    return {
-        "message": "Certificate updated successfully",
-        "certificate": {
-            "id": certificate.id,
-            "title": certificate.title,
-            "issuer": certificate.issuer,
-            "issue_date": certificate.issue_date,
-            "certificate_url": certificate.certificate_url
-        }
-    }
-
-# حذف گواهینامه از پروفایل کاربر
-@router.delete("/profile/certificates/{certificate_id}")
-def remove_profile_certificate(
-    certificate_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    certificate = db.query(Certificate).filter(
-        Certificate.id == certificate_id,
-        Certificate.user_id == user.id
-    ).first()
-
-    if not certificate:
-        raise HTTPException(
-            status_code=404,
-            detail="Certificate not found"
-        )
-
-    db.delete(certificate)
-    db.commit()
-
-    return {
-        "message": "Certificate removed successfully"
+        **profile,
+        "id": target.id,
+        "rating": rating_map(db, [target.id])[target.id],
+        "reviews": reviews_for_user(db, target.id, limit=20),
+        "completed_as_freelancer": completed_as_freelancer,
+        "completed_as_client": completed_as_client,
+        "is_self": is_self,
+        "portfolio": portfolio_payload(items, images_by_item(db, [i.id for i in items])),
+        "certificates": certificates_payload(db, certificates),
+        "resumes": resumes_payload(db, resumes),
     }

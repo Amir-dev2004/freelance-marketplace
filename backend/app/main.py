@@ -4,10 +4,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from starlette.middleware.sessions import SessionMiddleware
 
 from app.admin import router as admin_router
 from app.auth import router as auth_router
+from app.avatars import router as avatars_router
 from app.catalog import router as catalog_router
 from app.certificates import router as certificates_router
 from app.config import settings
@@ -28,20 +28,12 @@ logger = logging.getLogger("uvicorn.error")
 app = FastAPI(title="Freelancer Marketplace API")
 
 app.add_middleware(
-    SessionMiddleware,
-    secret_key=settings.SECRET_KEY,
-    session_cookie=settings.SESSION_COOKIE,
-    max_age=settings.SESSION_EXPIRE_HOURS * 60 * 60,
-    same_site="lax",
-    https_only=False,
-)
-
-app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.FRONTEND_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    # X-Tab-Id: شناسهٔ تب برای نشست‌های مستقل؛ X-File-Name: نام فایل در آپلود
+    allow_headers=["Content-Type", "X-Tab-Id", "X-File-Name"],
 )
 
 app.include_router(auth_router)
@@ -49,6 +41,7 @@ app.include_router(catalog_router)
 app.include_router(projects_router)
 app.include_router(proposals_router)
 app.include_router(profile_router)
+app.include_router(avatars_router)
 app.include_router(saved_router)
 app.include_router(portfolio_router)
 app.include_router(certificates_router)

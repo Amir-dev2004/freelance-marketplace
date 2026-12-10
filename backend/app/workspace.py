@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.avatars import avatar_url
 from app.database import get_db
 from app.dependencies import require_regular_user
 from app.lifecycle import CANCELLABLE_STATUSES, WORKSPACE_STATUSES, sources_for
@@ -71,6 +72,7 @@ def _user_card(db: Session, user: User, rating: dict) -> dict:
         "name": user.name,
         "professional_title": profile.professional_title if profile else None,
         "location": profile.location if profile else None,
+        "avatar_url": avatar_url(user.id, profile),
         "rating": rating,
     }
 

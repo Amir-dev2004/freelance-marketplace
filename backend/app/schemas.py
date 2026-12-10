@@ -383,3 +383,9 @@ class ReviewRequest(BaseModel):
     @classmethod
     def validate_comment(cls, value):
         return _clean_text(value)
+
+
+# Backward-compatible names used by the project router.
+# Create and update currently share the same validated payload structure.
+ProjectCreateRequest = ProjectSaveRequest
+ProjectUpdateRequest = ProjectSaveRequest

@@ -83,6 +83,9 @@ class UserProfile(Base):
     professional_title = Column("ProfessionalTitle", Unicode(100), nullable=True)
     bio = Column("Bio", Unicode(1000), nullable=True)
     location = Column("Location", Unicode(150), nullable=True)
+    # عکس پروفایل (ستون‌های جدید؛ اسکریپت 06_profile_avatar.sql)
+    avatar_file = Column("AvatarFileName", String(80), nullable=True)
+    avatar_mime = Column("AvatarMimeType", String(50), nullable=True)
 
 
 class UserSkill(Base):
@@ -318,3 +321,18 @@ class Notification(Base):
     created_at = Column(
         "CreatedAt", DateTime, nullable=False, server_default=func.sysdatetime()
     )
+
+
+class UserSession(Base):
+    """نشست سمت سرور: هر ورود موفق یک ردیف مستقل دارد (فقط هش توکن ذخیره می‌شود)."""
+
+    __tablename__ = "UserSessions"
+
+    id = Column("Id", Integer, primary_key=True, autoincrement=True)
+    user_id = Column("UserId", Integer, ForeignKey("user.id"), nullable=False)
+    token_hash = Column("TokenHash", String(64), nullable=False, unique=True)
+    created_at = Column("CreatedAt", DateTime, nullable=False)
+    expires_at = Column("ExpiresAt", DateTime, nullable=False)
+    revoked_at = Column("RevokedAt", DateTime, nullable=True)
+    user_agent = Column("UserAgent", Unicode(200), nullable=True)
+    ip_address = Column("IpAddress", String(45), nullable=True)

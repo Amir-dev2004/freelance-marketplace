@@ -23,6 +23,7 @@ from app.models import (
 from app.projects import delete_project_cascade
 from app.uploads import delete_file
 from app.schemas import CatalogNameRequest
+from app.sessions import revoke_user_sessions
 
 router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(require_admin)])
 
@@ -112,6 +113,8 @@ def _set_account_status(db: Session, admin: User, user_id: int, new_status: str)
         raise HTTPException(status_code=400, detail="وضعیت حساب مدیر را نمی‌شود تغییر داد.")
 
     target.account_status = new_status
+    if new_status == "Blocked":
+        revoke_user_sessions(db, target.id)  # کاربر مسدودشده از همین لحظه وارد نیست
     db.commit()
     return {"id": target.id, "account_status": target.account_status}
 

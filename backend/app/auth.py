@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, get_roles, inactive_message, is_admin
-from app.models import PasswordResetToken, User, UserRole
+from app.avatars import avatar_url
+from app.models import PasswordResetToken, User, UserProfile, UserRole
 from app.rate_limit import RateLimiter
 from app.schemas import (
     ChangePasswordRequest,
@@ -16,6 +17,13 @@ from app.schemas import (
     LoginRequest,
     ResetPasswordRequest,
     SignupRequest,
+)
+from app.sessions import (
+    clear_cookie,
+    create_session,
+    current_session,
+    revoke_session,
+    revoke_user_sessions,
 )
 from app.security import (
     generate_reset_token,
@@ -38,7 +46,9 @@ DEFAULT_ROLES = ("Client", "Freelancer")
 
 
 def _user_payload(db: Session, user: User) -> dict:
+    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
     return {
+        "avatar_url": avatar_url(user.id, profile),
         "id": user.id,
         "name": user.name,
         "email": user.email,
@@ -48,7 +58,9 @@ def _user_payload(db: Session, user: User) -> dict:
 
 
 @router.post("/login")
-def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
+def login(
+    data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)
+):
     # اگر IP بیش از حد تلاش ناموفق داشته باشد، همین‌جا 429 برمی‌گردد
     login_limiter.check(request)
 
@@ -65,15 +77,24 @@ def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
     if user.account_status.lower() != "active":
         raise HTTPException(status_code=403, detail=inactive_message(user))
 
-    request.session.clear()
-    request.session["user_id"] = user.id
+    # اگر همین تب قبلاً وارد شده بود، نشست قبلی باطل می‌شود (جلوگیری از Session Fixation)؛
+    # نشست تب‌های دیگر (حتی کاربر دیگر) دست‌نخورده می‌ماند.
+    previous = current_session(db, request)
+    if previous is not None:
+        revoke_session(db, previous)
+
+    create_session(db, request, response, user.id)
 
     return {"message": "ورود با موفقیت انجام شد.", "user": _user_payload(db, user)}
 
 
 @router.post("/logout")
-def logout(request: Request):
-    request.session.clear()
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """فقط نشست همین تب باطل می‌شود؛ تب‌ها و کاربران دیگر وارد می‌مانند."""
+    session = current_session(db, request)
+    if session is not None:
+        revoke_session(db, session)
+    clear_cookie(request, response)
     return {"message": "از حساب کاربری خارج شدی."}
 
 
@@ -193,6 +214,9 @@ def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
     # لینک یک‌بارمصرف است
     reset_record.used_at = now
 
+    # با تغییر رمز، همهٔ نشست‌های قبلی این کاربر باطل می‌شود
+    revoke_user_sessions(db, user.id)
+
     db.commit()
 
     return {"message": "رمز عبور با موفقیت تغییر کرد."}
@@ -215,6 +239,9 @@ def change_password(
         raise HTTPException(status_code=400, detail="رمز عبور فعلی نادرست است.")
 
     user.password_hash = hash_password(data.new_password)
+
+    # بقیهٔ نشست‌های این حساب (تب‌ها و دستگاه‌های دیگر) باطل می‌شوند؛ نشست فعلی می‌ماند
+    revoke_user_sessions(db, user.id, except_session_id=getattr(request.state, "session_id", None))
 
     # لینک‌های بازیابیِ استفاده‌نشده بعد از تغییر رمز باطل می‌شوند
     db.query(PasswordResetToken).filter(
