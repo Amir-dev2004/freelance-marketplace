@@ -1,399 +1,138 @@
+/* صفحه‌های ورود، ثبت‌نام، فراموشی و تغییر رمز عبور */
 
-// Password visibility toggle
+(function () {
+    const { api, onSubmit, busy, showMessage, hideMessage, setFieldError, clearFieldErrors, flash } = App;
 
-document.querySelectorAll(".toggle-password").forEach((button) => {
-    button.addEventListener("click", () => {
-        const inputId = button.dataset.target || "password";
-        const passwordInput = document.getElementById(inputId);
-        const eyeIcon = button.querySelector("svg");
+    const messageBox = document.getElementById("formMessage");
+    const submitButton = document.getElementById("submitButton");
+    const PERSIAN = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
 
-        if (!passwordInput) return;
-
-        const isPasswordHidden = passwordInput.type === "password";
-
-        passwordInput.type = isPasswordHidden ? "text" : "password";
-
-        if (eyeIcon) {
-            eyeIcon.innerHTML = isPasswordHidden
-                ? `
-                    <path d="M3 3l18 18"/>
-                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
-                    <path d="M9.9 5.2A11 11 0 0 1 12 5c6.4 0 10 7 10 7s-3.6 7-10 7c-1.1 0-2.1-.2-3-.5"/>
-                  `
-                : `
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  `;
-        }
-
-        button.setAttribute(
-            "aria-label",
-            isPasswordHidden ? "مخفی کردن رمز عبور" : "نمایش رمز عبور"
-        );
+    // ---------- نمایش/مخفی کردن رمز عبور ----------
+    document.querySelectorAll(".toggle-password").forEach((button) => {
+        button.addEventListener("click", () => {
+            const input = document.getElementById(button.dataset.target);
+            const show = input.type === "password";
+            input.type = show ? "text" : "password";
+            button.setAttribute("aria-label", show ? "مخفی کردن رمز عبور" : "نمایش رمز عبور");
+        });
     });
-});
 
-// Login form
+    // ---------- قدرت رمز عبور (فقط در فرم‌هایی که نوار دارند) ----------
+    const strengthFill = document.getElementById("strengthFill");
+    if (strengthFill) {
+        const label = document.getElementById("strengthLabel");
+        document.getElementById("password").addEventListener("input", (event) => {
+            const input = event.target;
+            input.value = input.value.replace(new RegExp(PERSIAN.source, "g"), ""); // حروف فارسی مجاز نیست
+            const value = input.value;
+            const strong = value.length >= 8 && /[A-Za-z]/.test(value);
+            const level = !value ? "" : value.length < 4 ? "weak" : strong ? "strong" : "medium";
+            strengthFill.className = `strength-fill ${level}`;
+            label.textContent = { "": "", weak: "ضعیف", medium: "متوسط", strong: "قوی" }[level];
+        });
+    }
 
-const loginForm = document.getElementById("loginForm");
+    function passwordError(value) {
+        if (value.length < 8 || !/[A-Za-z]/.test(value)) return "رمز عبور باید حداقل ۸ کاراکتر و شامل حداقل یک حرف انگلیسی باشد.";
+        if (PERSIAN.test(value)) return "رمز عبور نباید شامل حروف فارسی یا عربی باشد.";
+        return "";
+    }
 
-if (loginForm) {
-    loginForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const email = document.getElementById("email").value.trim();
-        const password = document.getElementById("password").value;
-
-        const errorMessage = document.getElementById("errorMessage");
-        const loginButton = document.getElementById("loginButton");
-
-        errorMessage.hidden = true;
-        loginButton.disabled = true;
-        loginButton.textContent = "در حال ورود...";
-
+    // اجرای مشترک: دکمه در حال پردازش، نمایش خطا
+    async function run(task, busyText) {
+        hideMessage(messageBox);
+        busy(submitButton, true, busyText);
         try {
-            const response = await fetch("http://127.0.0.1:8000/login", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                credentials: "include",
-                body: JSON.stringify({
-                    email: email,
-                    password: password
-                })
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.detail || "ورود ناموفق بود.");
-            }
-
-            window.location.href = "welcome.html";
-
+            await task();
         } catch (error) {
-            errorMessage.textContent =
-                error.message === "Failed to fetch"
-                    ? "ارتباط با سرور برقرار نشد."
-                    : error.message;
-
-            errorMessage.hidden = false;
+            showMessage(messageBox, error.message, "error");
         } finally {
-            loginButton.disabled = false;
-            loginButton.textContent = "ورود به حساب";
-        }
-    });
-}
-
-// Welcome page: get current user
-
-const welcomeMessage = document.getElementById("welcomeMessage");
-
-if (welcomeMessage) {
-    async function loadCurrentUser() {
-        try {
-            const response = await fetch("http://127.0.0.1:8000/me", {
-                method: "GET",
-                credentials: "include"
-            });
-
-            if (response.status === 401 || response.status === 403) {
-                window.location.href = "index.html";
-                return;
-            }
-
-            if (!response.ok) {
-                throw new Error("دریافت اطلاعات حساب ناموفق بود.");
-            }
-
-            const user = await response.json();
-
-            welcomeMessage.textContent =
-                `خوش اومدی ${user.name}! ایمیل شما: ${user.email}`;
-
-        } catch (error) {
-            welcomeMessage.textContent = "ارتباط با سرور برقرار نشد.";
+            busy(submitButton, false);
         }
     }
 
-    loadCurrentUser();
-}
+    const value = (id) => document.getElementById(id).value.trim();
 
-
-// Logout
-
-const logoutButton = document.getElementById("logoutButton");
-
-if (logoutButton) {
-    logoutButton.addEventListener("click", async () => {
-        logoutButton.disabled = true;
-        logoutButton.textContent = "در حال خروج...";
-
-        try {
-            const response = await fetch("http://127.0.0.1:8000/logout", {
-                method: "POST",
-                credentials: "include"
-            });
-
-            if (!response.ok) {
-                throw new Error("خروج از حساب ناموفق بود.");
-            }
-
-            window.location.href = "index.html";
-
-        } catch (error) {
-            logoutButton.disabled = false;
-            logoutButton.textContent = "خروج از حساب کاربری";
-            alert("ارتباط با سرور برقرار نشد.");
-        }
-    });
-}
-
-// Signup form
-
-const signupForm = document.getElementById("signupForm");
-
-if (signupForm) {
-    signupForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const signupMessage = document.getElementById("signupMessage");
-        const signupButton = document.getElementById("signupButton");
-
-        const password = document.getElementById("password").value;
-        const confirmPassword = document.getElementById("confirmPassword").value;
-
-        const roles = Array.from(
-            document.querySelectorAll('input[name="roles"]:checked')
-        ).map((checkbox) => checkbox.value);
-
-        signupMessage.hidden = true;
-        signupMessage.className = "message";
-
-        if (password !== confirmPassword) {
-            signupMessage.textContent = "رمز عبور و تکرار آن یکسان نیستند.";
-            signupMessage.classList.add("error");
-            signupMessage.hidden = false;
-            return;
-        }
-
-        if (roles.length === 0) {
-            signupMessage.textContent = "حداقل یک نوع حساب کاربری انتخاب کن.";
-            signupMessage.classList.add("error");
-            signupMessage.hidden = false;
-            return;
-        }
-
-        const data = {
-            name: document.getElementById("name").value.trim(),
-            email: document.getElementById("email").value.trim(),
-            phone: document.getElementById("phone").value.trim() || null,
-            codemeli: document.getElementById("codemeli").value.trim(),
-            address: document.getElementById("address").value.trim(),
-            password: password,
-            confirm_password: confirmPassword,
-            roles: roles
-        };
-
-        signupButton.disabled = true;
-        signupButton.textContent = "در حال ثبت‌نام...";
-
-        try {
-            const response = await fetch("http://127.0.0.1:8000/signup", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(data)
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                let errorText = "ثبت‌نام ناموفق بود.";
-
-                if (typeof result.detail === "string") {
-                    errorText = result.detail;
-                } else if (Array.isArray(result.detail)) {
-                    errorText = [...new Set(
-                        result.detail
-                            .map((item) => item.msg?.replace(/^Value error,\s*/, ""))
-                            .filter(Boolean)
-                    )].join("\n");
-                }
-
-                throw new Error(errorText);
-            }
-
-            signupMessage.textContent =
-                "ثبت‌نام با موفقیت انجام شد. در حال انتقال به صفحه ورود...";
-
-            signupMessage.classList.add("success");
-            signupMessage.hidden = false;
-
-            signupForm.reset();
-
-            setTimeout(() => {
-                window.location.href = "index.html";
-            }, 1500);
-
-        } catch (error) {
-            signupMessage.textContent =
-                error.message === "Failed to fetch"
-                    ? "ارتباط با سرور برقرار نشد."
-                    : error.message;
-
-            signupMessage.classList.add("error");
-            signupMessage.hidden = false;
-
-        } finally {
-            signupButton.disabled = false;
-            signupButton.textContent = "ایجاد حساب کاربری";
-        }
-    });
-}
-
-// Forgot password form
-
-const forgotPasswordForm = document.getElementById("forgotPasswordForm");
-
-if (forgotPasswordForm) {
-    forgotPasswordForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const email = document.getElementById("email").value.trim();
-        const forgotMessage = document.getElementById("forgotMessage");
-        const forgotButton = document.getElementById("forgotButton");
-
-        forgotMessage.hidden = true;
-        forgotButton.disabled = true;
-        forgotButton.textContent = "در حال ارسال...";
-
-        try {
-            const response = await fetch(
-                "http://127.0.0.1:8000/forgot-password",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ email: email })
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.detail || "ارسال درخواست ناموفق بود.");
-            }
-
-            forgotMessage.textContent =
-                "اگر این ایمیل در سایت ثبت شده باشد، لینک بازیابی رمز عبور ایجاد شده است. ترمینال بک‌اند را بررسی کن.";
-
-            forgotMessage.classList.add("success");
-            forgotMessage.hidden = false;
-
-        } catch (error) {
-            forgotMessage.textContent =
-                error.message === "Failed to fetch"
-                    ? "ارتباط با سرور برقرار نشد."
-                    : error.message;
-
-            forgotMessage.classList.add("error");
-            forgotMessage.hidden = false;
-
-        } finally {
-            forgotButton.disabled = false;
-            forgotButton.textContent = "ارسال لینک بازیابی";
-        }
-    });
-}
-
-// Reset password form
-
-const resetPasswordForm = document.getElementById("resetPasswordForm");
-
-if (resetPasswordForm) {
-    const resetMessage = document.getElementById("resetMessage");
-    const resetButton = document.getElementById("resetButton");
-
-    const urlParams = new URLSearchParams(window.location.search);
-    const token = urlParams.get("token");
-
-    if (!token) {
-        resetMessage.textContent = "لینک بازیابی رمز عبور معتبر نیست.";
-        resetMessage.classList.add("error");
-        resetMessage.hidden = false;
-        resetButton.disabled = true;
+    // ---------- ورود ----------
+    const loginForm = document.getElementById("loginForm");
+    if (loginForm) {
+        onSubmit(loginForm, () => run(async () => {
+            await api.post("/login", { email: value("email"), password: document.getElementById("password").value }, { redirectOn401: false });
+            location.href = "home.html";
+        }, "در حال ورود..."));
     }
 
-    resetPasswordForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
+    // ---------- ثبت‌نام ----------
+    const signupForm = document.getElementById("signupForm");
+    if (signupForm) {
+        onSubmit(signupForm, () => run(async () => {
+            clearFieldErrors(signupForm);
+            const password = document.getElementById("password");
+            const confirm = document.getElementById("confirmPassword");
+            const email = document.getElementById("email");
+            const codemeli = document.getElementById("codemeli");
+            let valid = true;
 
-        if (!token) return;
+            if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email.value.trim())) { setFieldError(email, "ایمیل معتبر نیست."); valid = false; }
+            if (!/^\d{10}$/.test(App.toLatinDigits(codemeli.value.trim()))) { setFieldError(codemeli, "کد ملی باید ۱۰ رقم باشد."); valid = false; }
+            const phone = App.toLatinDigits(value("phone"));
+            if (phone && !/^09\d{9}$/.test(phone)) { setFieldError(document.getElementById("phone"), "شماره موبایل معتبر نیست."); valid = false; }
+            const pwError = passwordError(password.value);
+            if (pwError) { setFieldError(password, pwError); valid = false; }
+            if (password.value !== confirm.value) { setFieldError(confirm, "رمز عبور و تکرار آن یکسان نیستند."); valid = false; }
+            if (!valid) return;
 
-        const newPassword = document.getElementById("newPassword").value;
-        const confirmPassword = document.getElementById("confirmPassword").value;
+            await api.post("/signup", {
+                name: value("name"),
+                email: value("email"),
+                phone: phone || null,
+                codemeli: App.toLatinDigits(codemeli.value.trim()),
+                address: value("address"),
+                password: password.value,
+                confirm_password: confirm.value,
+            }, { redirectOn401: false });
 
-        resetMessage.hidden = true;
+            flash("ثبت‌نام انجام شد. حالا وارد شو.");
+            location.href = "index.html";
+        }, "در حال ثبت‌نام..."));
+    }
 
-        if (newPassword !== confirmPassword) {
-            resetMessage.textContent = "رمز عبور و تکرار آن یکسان نیستند.";
-            resetMessage.className = "message error";
-            resetMessage.hidden = false;
-            return;
+    // ---------- فراموشی رمز عبور ----------
+    const forgotForm = document.getElementById("forgotForm");
+    if (forgotForm) {
+        onSubmit(forgotForm, () => run(async () => {
+            await api.post("/forgot-password", { email: value("email") }, { redirectOn401: false });
+            showMessage(messageBox, "اگر این ایمیل ثبت شده باشد، لینک بازیابی ساخته شد. (در محیط توسعه لینک در ترمینال Backend چاپ می‌شود.)", "success");
+        }, "در حال ارسال..."));
+    }
+
+    // ---------- تغییر رمز عبور ----------
+    const resetForm = document.getElementById("resetForm");
+    if (resetForm) {
+        const token = App.queryParam("token");
+        if (!token) {
+            showMessage(messageBox, "لینک بازیابی نامعتبر است. دوباره درخواست بده.", "error");
+            submitButton.disabled = true;
         }
 
-        resetButton.disabled = true;
-        resetButton.textContent = "در حال ذخیره...";
+        onSubmit(resetForm, () => run(async () => {
+            clearFieldErrors(resetForm);
+            const password = document.getElementById("password");
+            const confirm = document.getElementById("confirmPassword");
+            const pwError = passwordError(password.value);
+            if (pwError) return setFieldError(password, pwError);
+            if (password.value !== confirm.value) return setFieldError(confirm, "رمز عبور و تکرار آن یکسان نیستند.");
 
-        try {
-            const response = await fetch(
-                "http://127.0.0.1:8000/reset-password",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        token: token,
-                        new_password: newPassword,
-                        confirm_password: confirmPassword
-                    })
-                }
-            );
+            await api.post("/reset-password", { token, new_password: password.value, confirm_password: confirm.value }, { redirectOn401: false });
+            flash("رمز عبور تغییر کرد. با رمز جدید وارد شو.");
+            location.href = "index.html";
+        }, "در حال ذخیره..."));
+    }
 
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.detail || "تغییر رمز عبور ناموفق بود.");
-            }
-
-            resetMessage.textContent =
-                "رمز عبور با موفقیت تغییر کرد. در حال انتقال به صفحه ورود...";
-
-            resetMessage.className = "message success";
-            resetMessage.hidden = false;
-
-            resetPasswordForm.reset();
-
-            setTimeout(() => {
-                window.location.href = "index.html";
-            }, 2000);
-
-        } catch (error) {
-            resetMessage.textContent =
-                error.message === "Failed to fetch"
-                    ? "ارتباط با سرور برقرار نشد."
-                    : error.message;
-
-            resetMessage.className = "message error";
-            resetMessage.hidden = false;
-
-        } finally {
-            resetButton.disabled = false;
-            resetButton.textContent = "ذخیره رمز عبور جدید";
-        }
-    });
-}
+    // پیام انتقال (مثلاً بعد از ثبت‌نام) روی صفحهٔ ورود
+    const raw = sessionStorage.getItem("flash");
+    if (raw && loginForm) {
+        sessionStorage.removeItem("flash");
+        try { showMessage(messageBox, JSON.parse(raw).message, "success"); } catch { /* ignore */ }
+    }
+})();

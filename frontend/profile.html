@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پروفایل | Freelancer</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">پرش به محتوا</a>
+    <header id="siteHeader"></header>
+
+    <main id="main" class="container">
+        <div class="page-heading">
+            <div><h1>پروفایل من</h1><p>اطلاعات حرفه‌ای‌ات را به کارفرماها نشان بده.</p></div>
+            <a href="user-profile.html" class="btn btn-secondary" id="publicLink">مشاهدهٔ پروفایل عمومی</a>
+        </div>
+
+        <div id="formMessage" class="message" role="alert" hidden></div>
+
+        <div class="tabs" role="tablist" aria-label="بخش‌های پروفایل">
+            <button type="button" role="tab" id="tab-personal" aria-controls="panel-personal" aria-selected="true">اطلاعات شخصی</button>
+            <button type="button" role="tab" id="tab-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">مهارت‌ها</button>
+            <button type="button" role="tab" id="tab-resumes" aria-controls="panel-resumes" aria-selected="false" tabindex="-1" data-regular>رزومه‌ها</button>
+            <button type="button" role="tab" id="tab-portfolio" aria-controls="panel-portfolio" aria-selected="false" tabindex="-1" data-regular>نمونه‌کارها</button>
+            <button type="button" role="tab" id="tab-certificates" aria-controls="panel-certificates" aria-selected="false" tabindex="-1" data-regular>گواهینامه‌ها و مدارک</button>
+            <button type="button" role="tab" id="tab-password" aria-controls="panel-password" aria-selected="false" tabindex="-1">تغییر رمز عبور</button>
+        </div>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-personal" aria-labelledby="tab-personal">
+            <h2>اطلاعات شخصی</h2>
+
+            <div class="avatar-editor">
+                <div id="avatarPreview"></div>
+                <div class="avatar-actions">
+                    <div id="avatarMessage" class="message" role="alert" hidden></div>
+                    <input type="file" id="avatarFile" accept="image/jpeg,image/png" hidden>
+                    <div class="item-actions">
+                        <button type="button" class="btn btn-secondary btn-sm" id="avatarChange">تغییر عکس</button>
+                        <button type="button" class="btn btn-danger btn-sm" id="avatarRemove" hidden>حذف عکس</button>
+                    </div>
+                    <small class="field-hint">JPG یا PNG، حداکثر ۲ مگابایت. عکس بلافاصله بعد از انتخاب ذخیره می‌شود.</small>
+                </div>
+            </div>
+
+            <form id="personalForm" novalidate>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="name">نام و نام خانوادگی</label>
+                        <input class="input" type="text" id="name" maxlength="50" required>
+                    </div>
+                    <div class="field">
+                        <label for="email">ایمیل</label>
+                        <input class="input ltr" type="email" id="email" readonly aria-describedby="emailHint">
+                        <span class="field-hint" id="emailHint">ایمیل قابل تغییر نیست.</span>
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="professionalTitle">عنوان حرفه‌ای</label>
+                        <input class="input" type="text" id="professionalTitle" maxlength="100" placeholder="مثلاً توسعه‌دهندهٔ وب">
+                    </div>
+                    <div class="field">
+                        <label for="location">محل سکونت</label>
+                        <input class="input" type="text" id="location" maxlength="150" placeholder="مثلاً تهران">
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="bio">معرفی کوتاه</label>
+                    <textarea class="input" id="bio" rows="5" maxlength="1000" placeholder="دربارهٔ تخصص و تجربه‌ات بنویس"></textarea>
+                </div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary" id="personalSave">ذخیرهٔ اطلاعات</button></div>
+            </form>
+        </section>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills" hidden>
+            <h2>مهارت‌ها</h2>
+            <form id="skillsForm">
+                <div class="field">
+                    <span class="field-label" id="skillsLabel">مهارت‌هایی که داری را انتخاب کن</span>
+                    <div class="choice-list" id="skills" role="group" aria-labelledby="skillsLabel">در حال دریافت...</div>
+                </div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary" id="skillsSave">ذخیرهٔ مهارت‌ها</button></div>
+            </form>
+        </section>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-resumes" aria-labelledby="tab-resumes" hidden>
+            <div class="section-head">
+                <h2>رزومه‌ها</h2>
+                <button type="button" class="btn btn-primary btn-sm" id="newResume"></button>
+            </div>
+            <p class="field-hint" style="margin-bottom:14px">رزومه‌ات را می‌توانی به‌صورت متن بنویسی یا فایل (چند عکس، PDF یا یک فایل ZIP) آپلود کنی؛ یا هر دو.</p>
+
+            <form id="resumeForm" class="inline-form" novalidate hidden>
+                <h3 id="resumeFormTitle">رزومهٔ جدید</h3>
+                <div id="resumeMessage" class="message" role="alert" hidden></div>
+                <div class="field">
+                    <label for="rsTitle">عنوان رزومه</label>
+                    <input class="input" type="text" id="rsTitle" maxlength="150" placeholder="مثلاً رزومهٔ توسعه‌دهندهٔ وب" required>
+                </div>
+                <div class="field">
+                    <label for="rsContent">متن رزومه <span class="optional">(اختیاری)</span></label>
+                    <textarea class="input" id="rsContent" rows="9" maxlength="10000" placeholder="سوابق کاری، تحصیلات، مهارت‌ها و ..."></textarea>
+                </div>
+                <div class="field">
+                    <span class="field-label">فایل‌ها <span class="optional">(JPG، PNG، PDF یا ZIP؛ حداکثر ۱۰ فایل)</span></span>
+                    <div class="existing-files" id="rsExisting"></div>
+                    <input class="input file-input" type="file" id="rsFiles" accept=".jpg,.jpeg,.png,.pdf,.zip" multiple aria-label="انتخاب فایل‌های رزومه">
+                </div>
+                <label class="check-line"><input type="checkbox" id="rsPublic" checked> نمایش عمومی (همه بتوانند ببینند)</label>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" id="rsSave">ذخیره</button>
+                    <button type="button" class="btn btn-secondary" id="rsCancel">انصراف</button>
+                </div>
+            </form>
+
+            <div id="resumeList" class="cert-list" aria-live="polite"></div>
+        </section>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-portfolio" aria-labelledby="tab-portfolio" hidden>
+            <div class="section-head">
+                <h2>نمونه‌کارها</h2>
+                <button type="button" class="btn btn-primary btn-sm" id="newPortfolio"></button>
+            </div>
+
+            <form id="portfolioForm" class="inline-form" novalidate hidden>
+                <h3 id="portfolioFormTitle">نمونه‌کار جدید</h3>
+                <div id="portfolioMessage" class="message" role="alert" hidden></div>
+                <div class="field">
+                    <label for="pfTitle">عنوان نمونه‌کار</label>
+                    <input class="input" type="text" id="pfTitle" maxlength="150" required>
+                </div>
+                <div class="field">
+                    <label for="pfDescription">توضیحات</label>
+                    <textarea class="input" id="pfDescription" rows="4" maxlength="1000"></textarea>
+                </div>
+                <div class="field">
+                    <label for="pfUrl">لینک پروژه <span class="optional">(اختیاری)</span></label>
+                    <input class="input ltr" type="url" id="pfUrl" maxlength="500" placeholder="https://">
+                </div>
+                <div class="field">
+                    <span class="field-label">تصاویر <span class="optional">(JPG یا PNG، حداکثر ۶ تصویر)</span></span>
+                    <div class="existing-images" id="pfExisting"></div>
+                    <input class="input file-input" type="file" id="pfFiles" accept="image/jpeg,image/png" multiple aria-label="انتخاب تصاویر نمونه‌کار">
+                </div>
+                <label class="check-line"><input type="checkbox" id="pfPublic" checked> نمایش عمومی (همه بتوانند ببینند)</label>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" id="pfSave">ذخیره</button>
+                    <button type="button" class="btn btn-secondary" id="pfCancel">انصراف</button>
+                </div>
+            </form>
+
+            <div id="portfolioList" class="pf-grid" aria-live="polite"></div>
+        </section>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-certificates" aria-labelledby="tab-certificates" hidden>
+            <div class="section-head">
+                <h2>گواهینامه‌ها و مدارک</h2>
+                <button type="button" class="btn btn-primary btn-sm" id="newCertificate"></button>
+            </div>
+
+            <form id="certificateForm" class="inline-form" novalidate hidden>
+                <h3 id="certificateFormTitle">گواهینامهٔ جدید</h3>
+                <div id="certificateMessage" class="message" role="alert" hidden></div>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="ctTitle">عنوان گواهینامه</label>
+                        <input class="input" type="text" id="ctTitle" maxlength="150" required>
+                    </div>
+                    <div class="field">
+                        <label for="ctIssuer">صادرکننده یا مؤسسه <span class="optional">(اختیاری)</span></label>
+                        <input class="input" type="text" id="ctIssuer" maxlength="150">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="ctIssue">تاریخ دریافت <span class="optional">(اختیاری)</span></label>
+                        <input class="input ltr" type="date" id="ctIssue">
+                    </div>
+                    <div class="field">
+                        <label for="ctExpiry">تاریخ انقضا <span class="optional">(اختیاری)</span></label>
+                        <input class="input ltr" type="date" id="ctExpiry">
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="ctDescription">متن گواهینامه <span class="optional">(اختیاری)</span></label>
+                    <textarea class="input" id="ctDescription" rows="5" maxlength="4000" placeholder="جزئیات دوره، نمره، شمارهٔ گواهینامه و ..."></textarea>
+                </div>
+                <div class="field">
+                    <span class="field-label">فایل‌ها <span class="optional">(JPG، PNG، PDF یا ZIP؛ حداکثر ۱۰ فایل)</span></span>
+                    <div class="existing-files" id="ctExisting"></div>
+                    <input class="input file-input" type="file" id="ctFiles" accept=".jpg,.jpeg,.png,.pdf,.zip" multiple aria-label="انتخاب فایل‌های گواهینامه">
+                </div>
+                <label class="check-line"><input type="checkbox" id="ctPublic" checked> نمایش عمومی در پروفایل</label>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" id="ctSave">ذخیره</button>
+                    <button type="button" class="btn btn-secondary" id="ctCancel">انصراف</button>
+                </div>
+            </form>
+
+            <div id="certificateList" class="cert-list" aria-live="polite"></div>
+        </section>
+
+        <section class="card tab-panel" role="tabpanel" id="panel-password" aria-labelledby="tab-password" hidden>
+            <h2>تغییر رمز عبور</h2>
+            <form id="passwordForm" class="narrow-form" novalidate>
+                <div id="passwordMessage" class="message" role="alert" hidden></div>
+                <div class="field">
+                    <label for="currentPassword">رمز عبور فعلی</label>
+                    <div class="password-wrap">
+                        <input class="input ltr" type="password" id="currentPassword" autocomplete="current-password" maxlength="128" required>
+                        <button type="button" class="toggle-password" data-target="currentPassword" aria-label="نمایش رمز عبور"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="newPassword">رمز عبور جدید</label>
+                    <div class="password-wrap">
+                        <input class="input ltr" type="password" id="newPassword" autocomplete="new-password" maxlength="128" required>
+                        <button type="button" class="toggle-password" data-target="newPassword" aria-label="نمایش رمز عبور"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                    </div>
+                </div>
+                <p class="field-hint" style="margin:-8px 0 16px">حداقل ۸ کاراکتر، شامل حداقل یک حرف انگلیسی و بدون حروف فارسی.</p>
+                <div class="field">
+                    <label for="confirmNewPassword">تکرار رمز عبور جدید</label>
+                    <div class="password-wrap">
+                        <input class="input ltr" type="password" id="confirmNewPassword" autocomplete="new-password" maxlength="128" required>
+                        <button type="button" class="toggle-password" data-target="confirmNewPassword" aria-label="نمایش رمز عبور"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                    </div>
+                </div>
+                <div class="form-actions"><button type="submit" class="btn btn-primary" id="passwordSave">تغییر رمز عبور</button></div>
+            </form>
+        </section>
+    </main>
+
+    <footer class="site-footer">Freelancer Marketplace</footer>
+
+    <script src="js/common.js"></script>
+    <script src="js/media-view.js"></script>
+    <script src="js/profile.js"></script>
+    <script src="js/profile-media.js"></script>
+    <script src="js/profile-docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پروژه | Freelancer</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">پرش به محتوا</a>
+    <header id="siteHeader"></header>
+
+    <main id="main" class="container">
+        <a href="my-projects.html" class="back-link">بازگشت به پروژه‌های من</a>
+        <div class="page-heading"><div><h1 id="formTitle">ثبت پروژه جدید</h1><p>برای انتشار، همهٔ بخش‌ها از جمله دسته‌بندی و مهارت باید کامل باشند. پیش‌نویس را می‌توانی ناقص‌تر ذخیره کنی.</p></div></div>
+
+        <div id="formMessage" class="message" role="alert" hidden></div>
+
+        <form id="projectForm" class="card form-card" novalidate hidden>
+            <div class="field">
+                <label for="title">عنوان پروژه</label>
+                <input class="input" type="text" id="title" maxlength="50" placeholder="مثلاً طراحی سایت فروشگاهی" required>
+                <span class="counter" id="titleCounter">۰ / ۵۰</span>
+            </div>
+
+            <div class="field">
+                <label for="description">توضیحات کامل</label>
+                <textarea class="input" id="description" rows="7" maxlength="5000" placeholder="نیازمندی‌ها، خروجی موردانتظار و هر نکتهٔ مهمی را بنویس" required></textarea>
+            </div>
+
+            <div class="field">
+                <span class="field-label" id="pricingLabel">نوع قیمت‌گذاری</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="pricingLabel">
+                    <label class="choice"><input type="radio" name="pricing" value="Fixed Price" checked><span>قیمت ثابت</span></label>
+                    <label class="choice"><input type="radio" name="pricing" value="Hourly"><span>ساعتی</span></label>
+                </div>
+            </div>
+
+            <div class="field-row">
+                <div class="field">
+                    <label for="budget" id="budgetLabel">بودجه (تومان)</label>
+                    <div class="input-group">
+                        <input class="input ltr" type="text" inputmode="numeric" id="budget" placeholder="مثلاً 15,000,000" autocomplete="off" required>
+                        <span class="input-suffix" id="budgetSuffix">تومان</span>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="deadline">مهلت تحویل <span class="optional">(اختیاری)</span></label>
+                    <input class="input ltr" type="date" id="deadline">
+                </div>
+            </div>
+
+            <div class="field" id="hoursField" hidden>
+                <label for="estimatedHours">ساعات تخمینی پروژه <span class="optional">(اختیاری، برای پروژه‌های ساعتی)</span></label>
+                <input class="input ltr" type="text" inputmode="numeric" id="estimatedHours" placeholder="مثلاً 40" autocomplete="off">
+            </div>
+
+            <div class="field">
+                <span class="field-label" id="categoriesLabel">دسته‌بندی‌ها <span class="optional">(یک یا چند مورد)</span></span>
+                <div class="choice-list" id="categories" role="group" aria-labelledby="categoriesLabel">در حال دریافت...</div>
+            </div>
+
+            <div class="field">
+                <span class="field-label" id="skillsLabel">مهارت‌های موردنیاز <span class="optional">(یک یا چند مورد)</span></span>
+                <div class="choice-list" id="skills" role="group" aria-labelledby="skillsLabel">در حال دریافت...</div>
+            </div>
+
+            <div class="form-actions" id="formActions"></div>
+        </form>
+    </main>
+
+    <footer class="site-footer">Freelancer Marketplace</footer>
+
+    <script src="js/common.js"></script>
+    <script src="js/project-form.js"></script>
+</body>
+</html>
