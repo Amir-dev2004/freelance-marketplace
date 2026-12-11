@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پروژه‌ها | Freelancer</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">پرش به محتوا</a>
+    <header id="siteHeader"></header>
+
+    <main id="main" class="container">
+        <div class="page-heading">
+            <div>
+                <h1>پروژه‌های باز</h1>
+                <p>پروژه‌ای که به مهارتت می‌خورد را پیدا کن و پیشنهادت را بفرست.</p>
+            </div>
+        </div>
+
+        <section class="search-panel" aria-label="جست‌وجو و فیلتر پروژه‌ها">
+            <form id="searchForm" class="search-bar" role="search">
+                <div class="search-field">
+                    <label for="searchInput" class="sr-only">جست‌وجوی عنوان یا توضیحات پروژه</label>
+                    <input class="input" type="search" id="searchInput" placeholder="جست‌وجوی عنوان یا توضیحات پروژه (همزمان با تایپ)" maxlength="100" autocomplete="off"
+                           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestList">
+                    <ul class="suggest-list" id="suggestList" role="listbox" aria-label="پیشنهاد عنوان پروژه" hidden></ul>
+                </div>
+                <button type="button" class="btn btn-secondary" id="filterToggle" aria-expanded="false" aria-controls="filterPanel">
+                    <span id="filterIcon"></span>فیلترها<span class="count-badge" id="filterCount" hidden>۰</span>
+                </button>
+            </form>
+
+            <div class="filter-panel" id="filterPanel" hidden>
+                <div class="filter-grid">
+                    <fieldset class="filter-group">
+                        <legend>نوع پرداخت</legend>
+                        <div class="segmented" role="radiogroup">
+                            <label class="choice"><input type="radio" name="pricing" value="" checked><span>همه</span></label>
+                            <label class="choice"><input type="radio" name="pricing" value="Fixed Price"><span>قیمت ثابت</span></label>
+                            <label class="choice"><input type="radio" name="pricing" value="Hourly"><span>ساعتی</span></label>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="filter-group">
+                        <legend>بودجه <span class="optional" id="budgetUnit"></span></legend>
+                        <div class="range-row">
+                            <input class="input ltr" type="text" inputmode="numeric" id="minBudget" placeholder="حداقل" aria-label="حداقل بودجه (تومان)" autocomplete="off">
+                            <span aria-hidden="true">تا</span>
+                            <input class="input ltr" type="text" inputmode="numeric" id="maxBudget" placeholder="حداکثر" aria-label="حداکثر بودجه (تومان)" autocomplete="off">
+                        </div>
+                        <p class="field-hint" id="budgetHint">برای فیلتر قیمت، ابتدا نوع پرداخت را انتخاب کن؛ مبلغ کل با نرخ ساعتی قابل مقایسه نیست.</p>
+                    </fieldset>
+
+                    <fieldset class="filter-group">
+                        <legend>زمان تحویل</legend>
+                        <div class="quick-row" id="deliveryQuick">
+                            <button type="button" class="chip-btn" data-days="7">کمتر از ۷ روز</button>
+                            <button type="button" class="chip-btn" data-days="15">کمتر از ۱۵ روز</button>
+                            <button type="button" class="chip-btn" data-days="30">کمتر از ۳۰ روز</button>
+                        </div>
+                        <div class="range-row single">
+                            <input class="input ltr" type="text" inputmode="numeric" id="maxDays" placeholder="حداکثر روز دلخواه" aria-label="حداکثر زمان تحویل (روز)" autocomplete="off">
+                            <span>روز</span>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="filter-group">
+                        <legend>ساعات تخمینی</legend>
+                        <div class="range-row">
+                            <input class="input ltr" type="text" inputmode="numeric" id="minHours" placeholder="حداقل" aria-label="حداقل ساعات" autocomplete="off">
+                            <span aria-hidden="true">تا</span>
+                            <input class="input ltr" type="text" inputmode="numeric" id="maxHours" placeholder="حداکثر" aria-label="حداکثر ساعات" autocomplete="off">
+                        </div>
+                        <p class="field-hint" id="hoursHint">فقط برای پروژه‌های ساعتی؛ نوع پرداخت را «ساعتی» انتخاب کن.</p>
+                    </fieldset>
+
+                    <fieldset class="filter-group wide">
+                        <legend>دسته‌بندی</legend>
+                        <label class="check-all"><input type="checkbox" id="allCategories"> انتخاب همهٔ دسته‌بندی‌ها</label>
+                        <div class="choice-list" id="categoryChoices"></div>
+                    </fieldset>
+
+                    <fieldset class="filter-group wide">
+                        <legend>مهارت‌های موردنیاز <span class="optional">(حداقل یکی از مهارت‌های انتخابی)</span></legend>
+                        <div class="choice-list" id="skillChoices"></div>
+                    </fieldset>
+                </div>
+
+                <div id="filterMessage" class="message error" role="alert" hidden></div>
+                <div class="filter-actions">
+                    <button type="button" class="btn btn-primary" id="applyFilters">اعمال فیلترها</button>
+                    <button type="button" class="btn btn-secondary" id="clearFilters">پاک کردن همه</button>
+                </div>
+            </div>
+        </section>
+
+        <div class="result-bar">
+            <div>
+                <span id="resultCount" aria-live="polite"></span>
+                <span class="meta-line" id="sortNote" hidden>مرتب‌سازی قیمت: ابتدا پروژه‌های قیمت ثابت، سپس ساعتی.</span>
+            </div>
+            <label class="sort-box">مرتب‌سازی
+                <select class="input" id="sortSelect">
+                    <option value="newest">جدیدترین</option>
+                    <option value="cheapest">ارزان‌ترین</option>
+                    <option value="expensive">گران‌ترین</option>
+                    <option value="fewest_proposals">کمترین پیشنهاد</option>
+                    <option value="most_proposals">بیشترین پیشنهاد</option>
+                </select>
+            </label>
+        </div>
+
+        <div id="projectList" class="project-list" aria-live="polite"></div>
+        <nav id="pagination" class="pagination" aria-label="صفحه‌بندی"></nav>
+    </main>
+
+    <footer class="site-footer">Freelancer Marketplace</footer>
+
+    <script src="js/common.js"></script>
+    <script src="js/home.js"></script>
+</body>
+</html>
